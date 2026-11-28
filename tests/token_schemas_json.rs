@@ -300,3 +300,53 @@ fn takes_a_field_name_of_255_bytes_and_refuses_a_longer_one_with_an_error() {
         "{err:?}"
     );
 }
+
+// build_token_schemas_from_fields must refuse the same malformed fields as the JSON reader: a Struct or
+// Array_Struct field without fields, and a field of another type with fields. Each case must fail with
+// the message of the JSON reader.
+#[test]
+fn the_field_builder_refuses_a_malformed_struct_field() {
+    // The fields that every NFT token needs. With them, only the field under test can make the
+    // build fail.
+    let standard = [
+        TokenSchemaField::new("name", VMType::String),
+        TokenSchemaField::new("description", VMType::String),
+        TokenSchemaField::new("imageURL", VMType::String),
+        TokenSchemaField::new("infoURL", VMType::String),
+        TokenSchemaField::new("royalties", VMType::Int32),
+    ];
+    let cases = [
+        (
+            TokenSchemaField::new("stats", VMType::Struct),
+            "rom.stats has the type Struct and needs at least one field",
+        ),
+        (
+            TokenSchemaField::new("items", VMType::ArrayStruct),
+            "rom.items has the type Array_Struct and needs at least one field",
+        ),
+        (
+            TokenSchemaField::with_fields(
+                "title",
+                VMType::String,
+                vec![TokenSchemaField::new("level", VMType::Int32)],
+            ),
+            "rom.title has the type String and cannot have fields",
+        ),
+        (
+            TokenSchemaField::with_fields(
+                "outer",
+                VMType::Struct,
+                vec![TokenSchemaField::new("stats", VMType::Struct)],
+            ),
+            "rom.outer.stats has the type Struct and needs at least one field",
+        ),
+    ];
+    for (field, want) in cases {
+        let mut rom = standard.to_vec();
+        rom.push(field);
+        match build_token_schemas_from_fields(&[], &rom, &[]).unwrap_err() {
+            PhantasmaError::Builder(message) => assert_eq!(message, want),
+            other => panic!("expected a builder error, got {other:?}"),
+        }
+    }
+}

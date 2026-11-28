@@ -3985,15 +3985,15 @@ pub fn build_token_schemas_from_fields(
 ) -> Result<TokenSchemas> {
     let mut series = standard_series_fields();
     for field in series_metadata {
-        series.push(named_schema_from_field(field)?);
+        series.push(named_schema_from_field(field, "seriesMetadata")?);
     }
     let mut rom_fields = standard_nft_fields();
     for field in rom {
-        rom_fields.push(named_schema_from_field(field)?);
+        rom_fields.push(named_schema_from_field(field, "rom")?);
     }
     let ram_fields = ram
         .iter()
-        .map(named_schema_from_field)
+        .map(|field| named_schema_from_field(field, "ram"))
         .collect::<Result<Vec<_>>>()?;
     let schemas = TokenSchemas {
         series_metadata: VMStructSchema::new(series),
@@ -5007,22 +5007,40 @@ fn parse_token_schema_field(item: &Value, path: &str) -> Result<TokenSchemaField
     Ok(TokenSchemaField::with_fields(name, vm_type, fields))
 }
 
-// Returns the schema of one field. A field with fields gets the schema of its struct. That schema
-// has no flags.
-fn named_schema_from_field(field: &TokenSchemaField) -> Result<VMNamedVariableSchema> {
+// Returns the schema of one field. A Struct or Array_Struct field gets the schema of its struct,
+// without flags. path is used in the error messages. It is the key of the field list, followed by the
+// names of the struct fields that contain this field, for example rom.stats.
+fn named_schema_from_field(field: &TokenSchemaField, path: &str) -> Result<VMNamedVariableSchema> {
     // The checked constructor returns an error for a name over 255 UTF-8 bytes. The conversion from
     // `&str` would panic on it.
     let name = SmallString::new(field.name.as_str())?;
-    let schema = if field.fields.is_empty() {
-        VMVariableSchema::new(field.vm_type)
-    } else {
-        let fields = field
-            .fields
-            .iter()
-            .map(named_schema_from_field)
-            .collect::<Result<Vec<_>>>()?;
-        VMVariableSchema::with_struct(field.vm_type, VMStructSchema::new(fields))
-    };
+    let field_path = format!("{path}.{}", field.name);
+    let type_name = vm_type_name(field.vm_type)?;
+    // The token schemas store a struct schema for each Struct and Array_Struct field. The chain
+    // reads the values of such a field by that struct schema. A field without fields would get a
+    // struct schema without fields, and the chain would read every value of it as an empty struct.
+    // So such a field is refused, as the JSON reader refuses it. A field of another type has no
+    // struct schema, so it must not have fields.
+    if !matches!(field.vm_type, VMType::Struct | VMType::ArrayStruct) {
+        if !field.fields.is_empty() {
+            return builder(format!(
+                "{field_path} has the type {type_name} and cannot have fields"
+            ));
+        }
+        let schema = VMVariableSchema::new(field.vm_type);
+        return Ok(VMNamedVariableSchema { name, schema });
+    }
+    if field.fields.is_empty() {
+        return builder(format!(
+            "{field_path} has the type {type_name} and needs at least one field"
+        ));
+    }
+    let fields = field
+        .fields
+        .iter()
+        .map(|child| named_schema_from_field(child, &field_path))
+        .collect::<Result<Vec<_>>>()?;
+    let schema = VMVariableSchema::with_struct(field.vm_type, VMStructSchema::new(fields));
     Ok(VMNamedVariableSchema { name, schema })
 }
 
