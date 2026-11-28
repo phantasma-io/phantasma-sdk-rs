@@ -1245,6 +1245,13 @@ impl VMDynamicVariable {
                 "a MetadataDynamicValue is converted by the metadata builders and cannot be written as it is",
             );
         }
+        // If the value has another type, the default value of the schema type is written in its
+        // place. So the bytes still hold one value for each field of the schema. The function
+        // returns Ok(false), as the chain's writer does.
+        if self.vm_type != vm_type {
+            default_dynamic_variable(vm_type).write_static(vm_type, schema, writer)?;
+            return Ok(false);
+        }
         match vm_type {
             VMType::Dynamic => {
                 let inner = match &self.data {
@@ -1261,17 +1268,21 @@ impl VMDynamicVariable {
                 _ => &[],
             })?,
             VMType::Struct => {
+                // If the value holds no struct, an empty struct is written, and the function
+                // returns Ok(false).
+                let is_struct = matches!(self.data, VMValue::Struct(_));
                 let structure = match &self.data {
                     VMValue::Struct(value) => value.clone(),
                     _ => VMDynamicStruct::default(),
                 };
-                return match schema {
-                    Some(schema) => structure.write_with_schema(schema, writer),
+                let written = match schema {
+                    Some(schema) => structure.write_with_schema(schema, writer)?,
                     None => {
                         structure.write_carbon(writer)?;
-                        Ok(true)
+                        true
                     }
                 };
+                return Ok(written && is_struct);
             }
             VMType::Int8 => writer.write1(self.as_i64() as i8 as u8),
             VMType::Int16 => writer.write2(self.as_i64() as i16),
@@ -1306,6 +1317,9 @@ impl VMDynamicVariable {
                 }
             }
             VMType::ArrayStruct => {
+                // If the value holds no array of structs, an empty array is written, and the
+                // function returns Ok(false).
+                let is_array = matches!(self.data, VMValue::ArrayStruct(_));
                 let array = match &self.data {
                     VMValue::ArrayStruct(value) => value.clone(),
                     _ => VMStructArray::default(),
@@ -1315,13 +1329,15 @@ impl VMDynamicVariable {
                 if schema.is_none() {
                     array.schema.write_carbon(writer)?;
                 }
+                let mut written = is_array;
                 for item in &array.structs {
                     if let Some(schema) = used_schema {
-                        item.write_with_schema(schema, writer)?;
+                        written = item.write_with_schema(schema, writer)? && written;
                     } else {
                         item.write_carbon(writer)?;
                     }
                 }
+                return Ok(written);
             }
             VMType::ArrayInt8 => {
                 if let VMValue::ArrayInt8(values) = &self.data {
@@ -1571,14 +1587,20 @@ impl VMDynamicStruct {
         let mut ok = true;
         let mut found = 0usize;
         for schema_field in &schema.fields {
-            let field = self.get(&schema_field.name.0);
-            let value = field
-                .cloned()
-                .unwrap_or_else(|| default_dynamic_variable(schema_field.schema.vm_type));
-            if field.is_some() {
-                found += 1;
-            }
-            ok = value.write_static(
+            let Some(field) = self.get(&schema_field.name.0) else {
+                // A missing field is written as the default value of its type. So the bytes
+                // still hold one value for each field of the schema. The function returns
+                // Ok(false), as the chain's writer does.
+                default_dynamic_variable(schema_field.schema.vm_type).write_static(
+                    schema_field.schema.vm_type,
+                    schema_field.schema.struct_def.as_ref(),
+                    writer,
+                )?;
+                ok = false;
+                continue;
+            };
+            found += 1;
+            ok = field.write_static(
                 schema_field.schema.vm_type,
                 schema_field.schema.struct_def.as_ref(),
                 writer,

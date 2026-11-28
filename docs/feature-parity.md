@@ -118,6 +118,9 @@ TypeScript, C++, and Go SDKs where those SDKs expose the same surface.
 - `tests/metadata_values.rs` covers the values of NFT data: digit strings for
   Int64 and Int256, typed values for Dynamic fields and the SDK's own VM dynamic
   variables, with byte vectors from the C# and TypeScript SDKs.
+- `tests/struct_values.rs` covers writing a struct by its schema: a missing field
+  and a value of another type are written as the default value and reported, and
+  every struct of an Array_Struct value is written.
 - `tests/rpc.rs` covers JSON-RPC request/response behavior through a mock
   transport.
 - `tests/carbon_envelopes.rs` and `tests/carbon_signing.rs` cover the witness
