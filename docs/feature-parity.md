@@ -120,7 +120,9 @@ TypeScript, C++, and Go SDKs where those SDKs expose the same surface.
   variables, with byte vectors from the C# and TypeScript SDKs.
 - `tests/struct_values.rs` covers writing a struct by its schema: a missing field
   and a value of another type are written as the default value and reported, and
-  every struct of an Array_Struct value is written.
+  every struct of an Array_Struct value is written. It also covers the bytes of an
+  Array_Struct value written with its type, with and without fields in its struct
+  schema and for an empty array.
 - `tests/rpc.rs` covers JSON-RPC request/response behavior through a mock
   transport.
 - `tests/carbon_envelopes.rs` and `tests/carbon_signing.rs` cover the witness

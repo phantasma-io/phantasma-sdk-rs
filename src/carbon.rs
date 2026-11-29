@@ -1324,11 +1324,22 @@ impl VMDynamicVariable {
                     VMValue::ArrayStruct(value) => value.clone(),
                     _ => VMStructArray::default(),
                 };
-                let used_schema = schema.or(Some(&array.schema));
                 writer.write4(ensure_u32_len(array.structs.len())? as i32);
-                if schema.is_none() {
-                    array.schema.write_carbon(writer)?;
-                }
+                // When no schema is given, the struct schema of the value is written right after
+                // the count. It is written even if it has no fields and even for an empty array, as
+                // the chain writes it. If that schema has fields, the structs are written by it.
+                // Otherwise each struct is written with its own field names and types.
+                let used_schema = match schema {
+                    Some(schema) => Some(schema),
+                    None => {
+                        array.schema.write_carbon(writer)?;
+                        if array.schema.fields.is_empty() {
+                            None
+                        } else {
+                            Some(&array.schema)
+                        }
+                    }
+                };
                 let mut written = is_array;
                 for item in &array.structs {
                     if let Some(schema) = used_schema {
@@ -1441,19 +1452,28 @@ impl VMDynamicVariable {
             VMType::ArrayBytes => VMValue::ArrayBytes(reader.read_byte_arrays()?),
             VMType::ArrayStruct => {
                 let count = reader.read_length()?;
-                let owned_schema;
-                let used_schema = if let Some(schema) = schema {
-                    schema
+                // When no schema is given, the bytes hold the struct schema right after the count,
+                // even for an empty array. The chain writes it the same way. If that schema has
+                // fields, the structs are read by it. Otherwise each struct is read with its own
+                // field names and types.
+                let array_schema = match schema {
+                    Some(schema) => schema.clone(),
+                    None => VMStructSchema::read_carbon(reader)?,
+                };
+                let used_schema = if schema.is_some() || !array_schema.fields.is_empty() {
+                    Some(&array_schema)
                 } else {
-                    owned_schema = VMStructSchema::read_carbon(reader)?;
-                    &owned_schema
+                    None
                 };
                 let mut structs = Vec::with_capacity(count);
                 for _ in 0..count {
-                    structs.push(VMDynamicStruct::read_with_schema(used_schema, reader)?);
+                    structs.push(match used_schema {
+                        Some(schema) => VMDynamicStruct::read_with_schema(schema, reader)?,
+                        None => VMDynamicStruct::read_carbon(reader)?,
+                    });
                 }
                 VMValue::ArrayStruct(VMStructArray {
-                    schema: used_schema.clone(),
+                    schema: array_schema,
                     structs,
                 })
             }
