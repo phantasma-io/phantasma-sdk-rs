@@ -1264,6 +1264,10 @@ impl VMDynamicVariable {
             default_dynamic_variable(vm_type).write_static(vm_type, schema, writer)?;
             return Ok(false);
         }
+        // Data of another form than the type is written below as an empty or zero value of the
+        // type, and the function returns Ok(false). In an Array_Dynamic field of a token metadata
+        // update such a value removes the field.
+        let holds_its_form = self.holds_data_of(vm_type);
         match vm_type {
             VMType::Dynamic => {
                 let inner = match &self.data {
@@ -1436,7 +1440,39 @@ impl VMDynamicVariable {
             }
             VMType::Array => return serialization("unsupported VM dynamic type: Array"),
         }
-        Ok(true)
+        Ok(holds_its_form)
+    }
+
+    /// Returns true if the data has the form a value of `vm_type` is written from. A Dynamic value
+    /// holds a value or nothing, and nothing is written as the empty Array_Dynamic the chain reads
+    /// as no value.
+    fn holds_data_of(&self, vm_type: VMType) -> bool {
+        matches!(
+            (vm_type, &self.data),
+            (VMType::Dynamic, VMValue::Dynamic(_) | VMValue::None)
+                | (VMType::Bytes, VMValue::Bytes(_))
+                | (VMType::Struct, VMValue::Struct(_))
+                | (
+                    VMType::Int8 | VMType::Int16 | VMType::Int32 | VMType::Int64 | VMType::Int256,
+                    VMValue::Int(_) | VMValue::Int256(_)
+                )
+                | (VMType::Bytes16, VMValue::Bytes16(_))
+                | (VMType::Bytes32, VMValue::Bytes32(_))
+                | (VMType::Bytes64, VMValue::Bytes64(_))
+                | (VMType::String, VMValue::String(_))
+                | (VMType::ArrayDynamic, VMValue::ArrayDynamic(_))
+                | (VMType::ArrayBytes, VMValue::ArrayBytes(_))
+                | (VMType::ArrayStruct, VMValue::ArrayStruct(_))
+                | (VMType::ArrayInt8, VMValue::ArrayInt8(_))
+                | (VMType::ArrayInt16, VMValue::ArrayInt16(_))
+                | (VMType::ArrayInt32, VMValue::ArrayInt32(_))
+                | (VMType::ArrayInt64, VMValue::ArrayInt64(_))
+                | (VMType::ArrayInt256, VMValue::ArrayInt256(_))
+                | (VMType::ArrayBytes16, VMValue::ArrayBytes16(_))
+                | (VMType::ArrayBytes32, VMValue::ArrayBytes32(_))
+                | (VMType::ArrayBytes64, VMValue::ArrayBytes64(_))
+                | (VMType::ArrayString, VMValue::ArrayString(_))
+        )
     }
 
     pub fn read_static(
@@ -1543,7 +1579,15 @@ impl VMDynamicVariable {
 impl CarbonSerializable for VMDynamicVariable {
     fn write_carbon(&self, writer: &mut CarbonWriter) -> Result<()> {
         writer.write1(self.vm_type.code());
-        self.write_static(self.vm_type, None, writer)?;
+        // A value written with its type has no schema to report a mismatch to. Written as it is,
+        // data that does not fit the type would be an empty or zero value of the type, and in an
+        // Array_Dynamic field of a token metadata update that removes the field. So it is refused.
+        if !self.write_static(self.vm_type, None, writer)? {
+            return serialization(format!(
+                "a value of type {} holds data of another form",
+                vm_type_name(self.vm_type)?
+            ));
+        }
         Ok(())
     }
 

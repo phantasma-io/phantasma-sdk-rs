@@ -215,6 +215,31 @@ fn takes_ordinary_fields_with_any_value_and_their_removal() {
     assert_eq!(args.metadata, VMDynamicStruct::new(fields));
 }
 
+// A value whose data has another form than its type would be written as an empty value of the type.
+// In an update an empty Array_Dynamic removes the field, so a value meant to set the field would
+// delete it. The builder refuses such a value.
+#[test]
+fn refuses_a_value_whose_data_does_not_fit_its_type() {
+    let tags = VMDynamicVariable::new(
+        VMType::ArrayDynamic,
+        VMValue::ArrayString(vec!["a".to_owned()]),
+    );
+    let err = build_update_token_metadata_tx(
+        42,
+        VMDynamicStruct::new(vec![VMNamedDynamicVariable::new("tags", tags)]),
+        OWNER,
+        TxLimits::default(),
+    )
+    .unwrap_err();
+    match err {
+        PhantasmaError::Serialization(message) => assert_eq!(
+            message,
+            "a value of type Array_Dynamic holds data of another form"
+        ),
+        other => panic!("expected a serialization error, got {other:?}"),
+    }
+}
+
 // The chain assigns token ids from 1, so an update of token 0 is refused.
 #[test]
 fn refuses_token_id_0_which_the_chain_never_assigns() {

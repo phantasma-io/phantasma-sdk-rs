@@ -11,8 +11,9 @@
 //! fields, a struct schema with fields, and an empty array.
 
 use phantasma_sdk::{
-    CarbonReader, CarbonSerializable, CarbonWriter, VMDynamicStruct, VMDynamicVariable,
-    VMNamedDynamicVariable, VMNamedVariableSchema, VMStructArray, VMStructSchema, VMType, VMValue,
+    CarbonReader, CarbonSerializable, CarbonWriter, PhantasmaError, VMDynamicStruct,
+    VMDynamicVariable, VMNamedDynamicVariable, VMNamedVariableSchema, VMStructArray,
+    VMStructSchema, VMType, VMValue,
 };
 
 fn stats_schema() -> VMStructSchema {
@@ -87,6 +88,33 @@ fn every_struct_of_an_array_struct_value_is_written_after_one_fails() {
         hex::encode(writer.bytes()),
         "02000000".to_owned() + "00" + "03000000" + "6d61676500" + "03000000"
     );
+}
+
+// A value whose data has another form than its type is written as the default value of the type,
+// and the write reports it. Here an Array_Dynamic value holds strings, and the default is the empty
+// Array_Dynamic. Written with its type, as the fields of a metadata update are, such a value is
+// refused, because nothing would read the report.
+#[test]
+fn data_of_another_form_than_its_type_is_reported_and_refused_with_its_type() {
+    let tags = VMDynamicVariable::new(
+        VMType::ArrayDynamic,
+        VMValue::ArrayString(vec!["a".to_owned()]),
+    );
+    let mut writer = CarbonWriter::new();
+    let written = tags
+        .write_static(VMType::ArrayDynamic, None, &mut writer)
+        .unwrap();
+    assert!(!written);
+    assert_eq!(hex::encode(writer.bytes()), "00000000");
+
+    let mut writer = CarbonWriter::new();
+    match tags.write_carbon(&mut writer) {
+        Err(PhantasmaError::Serialization(message)) => assert_eq!(
+            message,
+            "a value of type Array_Dynamic holds data of another form"
+        ),
+        other => panic!("written as {other:?}"),
+    }
 }
 
 fn id_struct(id: i64) -> VMDynamicStruct {
