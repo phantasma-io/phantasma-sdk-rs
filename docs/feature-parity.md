@@ -81,7 +81,7 @@ TypeScript, C++, and Go SDKs where those SDKs expose the same surface.
   chooses to run a send method.
 - Fee planning keeps the other SDKs' names in Rust case (`plan_fees`,
   `FeePlanOptions`, `send_tx_msg` for the one-step send, since `send_transaction`
-  is the legacy VM-transaction sender). Chain-state facts a message does not
+  sends a VM transaction). Chain-state facts a message does not
   carry are `Option<bool>` where the costlier reading is `true`
   (`big_fungible`, `duplicated_series`, `rom_has_meta_id`, `series_has_meta_id`)
   and plain bools where `false` is costlier; unstated counts are `Option`. The
