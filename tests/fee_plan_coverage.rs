@@ -311,11 +311,15 @@ fn plans_every_transaction_type_as_declared() {
             }
         }
     }
-    for value in 0u8..=16 {
-        assert!(
-            seen.contains(&value),
-            "transaction type {value} has no row: state what the planner makes of it"
-        );
+    // The type is one byte on the wire, so the loop walks all 256 values, and every type the SDK
+    // reads needs a row. So a new type cannot be added without one.
+    for value in 0..=u8::MAX {
+        if TxType::try_from(value).is_ok() {
+            assert!(
+                seen.contains(&value),
+                "transaction type {value} has no row: state what the planner makes of it"
+            );
+        }
     }
 }
 
@@ -337,7 +341,7 @@ fn token_method_cases(owner: Bytes32, to: Bytes32) -> Vec<(u32, Vec<u8>, NativeF
         Vec::new(),
     )
     .unwrap();
-    let mut cases = vec![
+    let cases = vec![
         (
             TokenContractMethod::TransferFungible as u32,
             serialize(&TransferFungibleArgs {
@@ -434,8 +438,17 @@ fn token_method_cases(owner: Bytes32, to: Bytes32) -> Vec<(u32, Vec<u8>, NativeF
     // Every other method of the module is budgeted. MintNonFungible is among them on purpose: the
     // chain refuses an explicit NFT mint where governance has not allowed caller-supplied ROM ids,
     // whichever way it arrives, so there is nothing to price.
+    with_budgeted_rest(cases)
+}
+
+/// Adds a row planned as the script budget for every method id up to 0xFF that the named rows leave
+/// out. Method ids count up from 0, so the ids are walked far past the last method of a module: a
+/// method that gets a model and no row here plans as that model and fails.
+fn with_budgeted_rest(
+    mut cases: Vec<(u32, Vec<u8>, NativeFeeKind)>,
+) -> Vec<(u32, Vec<u8>, NativeFeeKind)> {
     let listed: HashSet<u32> = cases.iter().map(|(method, _, _)| *method).collect();
-    for method in 0u32..=(TokenContractMethod::MintPhantasmaNonFungible as u32) {
+    for method in 0u32..=0xFF {
         if !listed.contains(&method) {
             cases.push((method, PROBE_ARGS.to_vec(), NativeFeeKind::Script));
         }
@@ -476,12 +489,6 @@ fn plans_every_token_contract_method_as_declared() {
             .unwrap_or_else(|err| panic!("method {method}: {err}"));
         assert_eq!(plan.kinds, vec![kind], "token method {method}");
     }
-    for method in 0u32..=(TokenContractMethod::MintPhantasmaNonFungible as u32) {
-        assert!(
-            seen.contains(&method),
-            "token method {method} has no row: state what the planner makes of it"
-        );
-    }
 }
 
 /// The same for the governance module, plus a module the planner does not dispatch on at all.
@@ -494,7 +501,7 @@ fn plans_every_governance_contract_method_as_declared() {
         witness_count: Some(1),
         ..FeePlanOptions::default()
     };
-    let cases = vec![
+    let cases = with_budgeted_rest(vec![
         (
             GovernanceContractMethod::RegisterName as u32,
             serialize(&RegisterNameArgs {
@@ -509,10 +516,8 @@ fn plans_every_governance_contract_method_as_declared() {
             PROBE_ARGS.to_vec(),
             NativeFeeKind::Script,
         ),
-    ];
-    let mut seen = HashSet::new();
+    ]);
     for (method, args, kind) in cases {
-        seen.insert(method);
         let msg = base_tx(
             TxType::Call,
             from,
@@ -525,15 +530,6 @@ fn plans_every_governance_contract_method_as_declared() {
         );
         let plan = plan_fees(&msg, &config, &options).unwrap();
         assert_eq!(plan.kinds, vec![kind], "governance method {method}");
-    }
-    for method in [
-        GovernanceContractMethod::RegisterName as u32,
-        GovernanceContractMethod::SetGasConfig as u32,
-    ] {
-        assert!(
-            seen.contains(&method),
-            "governance method {method} has no row"
-        );
     }
     // A module the planner does not dispatch on at all takes the script budget.
     let market = base_tx(
