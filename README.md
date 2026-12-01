@@ -188,8 +188,8 @@ summary without signing or sending anything.
 
 ## Offline Carbon Transaction
 
-Without a chain to plan against, state the offer yourself; a 170-byte KCAL transfer bills
-0.00426 KCAL on mainnet, and the unused part of the offer is refunded.
+Without a chain to plan against, state the offer yourself. The chain bills the transaction by its
+own gas config and refunds the unused part of the offer.
 
 ```rust
 use phantasma_sdk::{
@@ -203,7 +203,7 @@ fn main() -> Result<()> {
 
     let msg = build_transfer_fungible_tx(TransferFungibleParams {
         limits: TxLimits {
-            max_gas: 50_000_000, // 0.005 KCAL
+            max_gas: 50_000_000, // the offer in the smallest unit of KCAL
             max_data: 0,
             expiry: 1_759_711_416_000,
         },
