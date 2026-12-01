@@ -115,6 +115,9 @@ TypeScript, C++, and Go SDKs where those SDKs expose the same surface.
   vectors from the C# and TypeScript SDKs.
 - `tests/token_schemas_json.rs` covers token schemas JSON with struct fields,
   its refusals, and NFT data written by such a schema.
+- `tests/struct_schemas.rs` covers the reading of a struct schema: a Struct or
+  Array_Struct field whose struct schema has no fields is refused, as the chain
+  refuses it.
 - `tests/metadata_values.rs` covers the values of NFT data: digit strings for
   Int64 and Int256, typed values for Dynamic fields and the SDK's own VM dynamic
   variables, with byte vectors from the C# and TypeScript SDKs.

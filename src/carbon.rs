@@ -1039,7 +1039,19 @@ impl CarbonSerializable for VMVariableSchema {
     fn read_carbon(reader: &mut CarbonReader<'_>) -> Result<Self> {
         let vm_type = VMType::try_from(reader.read1()?)?;
         let struct_def = if matches!(vm_type, VMType::Struct | VMType::ArrayStruct) {
-            Some(VMStructSchema::read_carbon(reader)?)
+            let struct_def = VMStructSchema::read_carbon(reader)?;
+            // The struct schema of a Struct or Array_Struct type must have at least one field, as the
+            // chain requires. A struct read by a struct schema without fields and without
+            // DynamicExtras takes no input bytes. An Array_Struct of such structs could then ask for
+            // memory for many structs, and its input would hold only their count. A struct schema
+            // with DynamicExtras and no fields is refused too.
+            if struct_def.fields.is_empty() {
+                return serialization(format!(
+                    "{} needs at least one field in its struct schema",
+                    vm_type_name(vm_type)?
+                ));
+            }
+            Some(struct_def)
         } else {
             None
         };
